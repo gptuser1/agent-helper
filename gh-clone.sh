@@ -20,19 +20,16 @@
 set -u
 
 NODE_POOL="https://hubp.tbedu.top/nodes.json"
+# 只留实测稳定可用的两个；其余（超时/404/403）已失效，不要加回来。
 FALLBACK=(
   "https://ghfast.top/"
   "https://gh-proxy.com/"
-  "https://ghproxy.net/"
-  "https://moeyy.cn/gh-proxy/"
-  "https://github.akams.cn/"
-  "https://gitclone.com/"
-  "https://ghproxy.homeboyc.cn/"
 )
 
 # 探测目标: 稳定的小 raw 文件。小文件下耗时≈延迟，正好反映 clone 的握手体验。
 PROBE="https://raw.githubusercontent.com/connectbot/connectbot/main/README.md"
-TIMEOUT=8
+TIMEOUT=8          # 单节点 curl 超时上限
+WAIT_LIMIT=2       # 探测阶段整体等待上限：到点就用已返回的节点选优，不等长尾
 PARALLEL=12        # 节点多，并发要限流，别把人家打挂
 
 # clone 后自动切回 SSH 的账号。只有这些账号下的项目才切；其他保持镜像 URL。
@@ -56,14 +53,16 @@ if [ "${#mirrors[@]}" -eq 0 ]; then
   mirrors=("${FALLBACK[@]}")
 fi
 
-# 2. 并发探测（分批限流）
-printf '%s\n' "${mirrors[@]}" | xargs -P "$PARALLEL" -I{} bash -c '
-  m="$1"
-  read -r code t size spd <<<"$(curl -sL --max-time "$2" -o /dev/null \
-    -w "%{http_code} %{time_total} %{size_download} %{speed_download}" \
-    "${m}$3" 2>/dev/null)"
-  printf "%s %s %s %s %s\n" "$m" "${code:-000}" "${t:-99}" "${size:-0}" "${spd:-0}" > "$4/$(echo "$m" | md5sum | cut -c1-8)"
-' _ {} "$TIMEOUT" "$PROBE" "$tmp"
+# 2. 并发探测（分批限流），整体最多等 WAIT_LIMIT 秒，到点用已返回的节点选优
+timeout -k 1 "$WAIT_LIMIT" \
+  xargs -P "$PARALLEL" -I{} bash -c '
+    m="$1"
+    read -r code t size spd <<<"$(curl -sL --max-time "$2" -o /dev/null \
+      -w "%{http_code} %{time_total} %{size_download} %{speed_download}" \
+      "${m}$3" 2>/dev/null)"
+    printf "%s %s %s %s %s\n" "$m" "${code:-000}" "${t:-99}" "${size:-0}" "${spd:-0}" > "$4/$(echo "$m" | md5sum | cut -c1-8)"
+  ' _ {} "$TIMEOUT" "$PROBE" "$tmp" \
+  < <(printf '%s\n' "${mirrors[@]}") 2>/dev/null || true
 
 printf '%-42s %-6s %-9s %s\n' "镜像" "HTTP" "耗时" "速度"
 ok=0
