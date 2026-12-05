@@ -1,0 +1,108 @@
+name: Build
+
+# ============================================================
+# 工作流模板：双通道触发 + 产物发布
+# ------------------------------------------------------------
+#
+# 为什么要用这套（动机）：
+#   1. GitHub Actions 环境的优势：云端现成环境、配置快、硬件和并行度远超本地，
+#      本地慢编译的活交给 CI，不用在自己的机器上折腾构建工具链。
+#   2. ci-latest 固定产物路径 + 不新增 release tag：滚动 tag 永远指向最新产物，
+#      配合固定产物名得到恒定的下载链接；每次构建只覆盖旧资产，不堆一堆版本 tag。
+#   3. prerelease / release 产物可加速下载：发布到 release 页面后，资产走 GitHub CDN，
+#      可借公共镜像/代理加速下载；比 Actions artifacts（过期、要登录）更适合分发。
+#      ci-latest 标 pre-release 与正式 release 共用这条分发通道。
+#
+# 核心设计：
+#   1. 手动触发（workflow_dispatch）
+#      - 可填 tag：发布到该指定 tag
+#      - 留空：更新滚动 tag `ci-latest`（预览版，始终指向最新产物）
+#   2. 自动触发（push tag）
+#      - 推送 v* 形式的 tag（如 v0.7.0）时自动运行
+#
+# Tag 选择优先级（在 Publish step 中实现）：
+#   ① inputs.tag      —— 手动传入，最高优先
+#   ② GITHUB_REF_NAME —— tag push 时的 tag 名
+#   ③ ci-latest       —— 都没有时的兜底滚动 tag
+#
+# 发布策略（在 Publish step 中实现）：
+#   - 先 gh release view "$TAG" 判断 tag 是否存在
+#   - 已存在 → gh release upload 上传资产（带 --clobber 覆盖），再 gh release edit 更新说明
+#   - 不存在 → gh release create 新建 release
+#   - 资产 = 产物文件 + 同名 .sha256 校验文件
+#   - ci-latest → 加 --prerelease 标记；显式 tag / v* → 不加
+#     （pre-release 是独立标记位，必须显式加，tag 名不代表它；create/edit 都要带）
+#
+# 固定规则（所有 fork 一律遵守，不要每次现想）：
+#   1. 构建方式：release，不要 debug。
+#      debug 构建带调试标志、行为可能与正式产物不同，分发一律用 release。
+#   2. 产物名固定：{{项目名}}-ci-latest[.产物后缀]。后缀可选。
+#      固定名是为了下载链接固定位，不要加 SHA / 版本号。
+#      例：myproj-ci-latest、myproj-ci-latest.tar.gz
+#
+# Action 版本（GitHub 弃用提示给出的目标版本）：
+#   actions/setup-java       → 用 v5+（v4 已弃用、target Node 20）
+#   actions/checkout         → 用 v5+
+#   避开 target Node 20 的 action：setup-java@v4、android-actions/setup-android@v3。
+#   一律用当前主版本，不要停在旧版。
+#
+# 完成标准（填完模板后逐条自检，任一条不满足即为未完成）：
+#   [ ] 构建用 release 变体，不是 debug
+#   [ ] 产物名严格是 {{项目名}}-ci-latest[.后缀]，不含 SHA、版本号、日期
+#   [ ] 产物附带 .sha256 校验文件
+#   [ ] ci-latest 的 release 带 --prerelease；显式 tag / v* 不带
+#   [ ] tag 已存在时用 --clobber 覆盖，不会因资产重名而失败
+#   [ ] 下载链接恒定：多次构建的产物同名同路径
+#
+# 占位符约定：
+#   {{...}} 表示需要按项目实际替换；不要把 {{...}} 原样留在提交里。
+#   ci-latest、v*、--prerelease、--clobber 等是固定值，不要改。
+#   注：YAML 1.1 解析器（如 PyYAML）会把 on: 读成布尔 True；GitHub Actions 无此问题。
+# ============================================================
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag; leave empty to update ci-latest"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+# 同一 ref 上并发 run 时取消旧的，避免产物互相覆盖
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+
+    steps:
+      # 拉取源码
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # ──────────────────────────────────────────────
+      # 按文件头「固定规则 1」实现 release 构建。
+      # 本模板不预设语言、框架、构建命令，由项目自行填充。
+      # ──────────────────────────────────────────────
+      - name: Build
+        run: |
+          : # TODO: 填项目构建命令（release 变体）
+
+      # ──────────────────────────────────────────────
+      # 按文件头「Tag 选择优先级」「发布策略」「固定规则 2」「完成标准」实现。
+      # ──────────────────────────────────────────────
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          : # TODO: 按上述规则实现产物准备与发布
