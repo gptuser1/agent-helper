@@ -45,8 +45,11 @@ name: Build
 # Action 版本（GitHub 弃用提示给出的目标版本）：
 #   actions/setup-java       → 用 v5+（v4 已弃用、target Node 20）
 #   actions/checkout         → 用 v5+
-#   避开 target Node 20 的 action：setup-java@v4、android-actions/setup-android@v3。
-#   一律用当前主版本，不要停在旧版。
+#   actions/upload-artifact  → 用 v7+（v4 及以下 target Node 20）
+#   避开 target Node 20 的 action：setup-java@v4、checkout@v4、upload-artifact@v4、
+#   android-actions/setup-android@v3。
+#   一律用当前主版本，不要停在旧版。凡是工作流里出现的 official action，逐个确认
+#   都已升到 Node 24 目标版本；只写自己踩过的那个不算数。
 #
 # 完成标准（填完模板后逐条自检，任一条不满足即为未完成）：
 #   [ ] 构建用 release 变体，不是 debug
