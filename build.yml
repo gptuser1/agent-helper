@@ -36,9 +36,11 @@ name: Build
 # 固定规则（所有 fork 一律遵守，不要每次现想）：
 #   1. 构建方式：release，不要 debug。
 #      debug 构建带调试标志、行为可能与正式产物不同，分发一律用 release。
-#   2. 产物名固定：{{项目名}}-ci-latest[.产物后缀]。后缀可选。
+#   2. 产物名固定：{{项目名}}-{{架构}}-ci-latest[.产物后缀]。后缀可选。
+#      架构写目标 ABI 或平台标识（如 arm64-v8a、x86_64、linux-amd64）。
 #      固定名是为了下载链接固定位，不要加 SHA / 版本号。
-#      例：myproj-ci-latest、myproj-ci-latest.tar.gz
+#      例：myproj-arm64-v8a-ci-latest.apk、myproj-linux-amd64-ci-latest.tar.gz
+#      只出单一架构时也要写清楚，不要省略架构段。
 #
 # Action 版本（GitHub 弃用提示给出的目标版本）：
 #   actions/setup-java       → 用 v5+（v4 已弃用、target Node 20）
@@ -48,7 +50,7 @@ name: Build
 #
 # 完成标准（填完模板后逐条自检，任一条不满足即为未完成）：
 #   [ ] 构建用 release 变体，不是 debug
-#   [ ] 产物名严格是 {{项目名}}-ci-latest[.后缀]，不含 SHA、版本号、日期
+#   [ ] 产物名严格是 {{项目名}}-{{架构}}-ci-latest[.后缀]，不含 SHA、版本号、日期
 #   [ ] 产物附带 .sha256 校验文件
 #   [ ] ci-latest 的 release 带 --prerelease；显式 tag / v* 不带
 #   [ ] tag 已存在时用 --clobber 覆盖，不会因资产重名而失败
