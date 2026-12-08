@@ -1,8 +1,10 @@
-name: Build
+name: foxbuild
 
 # ============================================================
-# 工作流模板：双通道触发 + 产物发布
+# 自用出包工作流模板（唯一规范）
 # ------------------------------------------------------------
+# 以后所有自用的包都从这个 workflow 出，统一叫 foxbuild。
+# workflow 名称固定为 foxbuild，文件名固定为 foxbuild.yml，不要改。
 #
 # 为什么要用这套（动机）：
 #   1. GitHub Actions 环境的优势：云端现成环境、配置快、硬件和并行度远超本地，
@@ -25,6 +27,19 @@ name: Build
 #   ② GITHUB_REF_NAME —— tag push 时的 tag 名
 #   ③ ci-latest       —— 都没有时的兜底滚动 tag
 #
+# 版本号机制（详细规则见 versioning.md）：
+#   1. versionCode = 0x000000ff + github.run_number（255 + 构建号，从 256 起）。
+#      run_number 在本 workflow 内严格递增、永不倒退，故 versionCode 单调。
+#      0x000000ff 是约定的基址偏移，高位段保留，0~255 空出。
+#   2. versionName = git describe --tags --always --long + -ci.<build>，
+#      有 tag 时带 tag、无 tag 时用短 hash 兜底，追溯信息不丢。
+#   3. 不依赖 tag 语义编码，也不依赖 commit 总数：前者要维护 tag，
+#      后者在老 tag/重跑/多分支下会回退。构建号最稳。
+#   4. Checkout 用 fetch-depth: 0，让 describe 拿到完整历史和 tag，
+#      versionName 才准确（缺失也不致命，会兜底成 hash）。
+#   5. Derive version 步骤算出 VERSION_CODE / VERSION_NAME 写入 $GITHUB_ENV，
+#      Publish 步骤把版本号写进 release notes。
+#
 # 发布策略（在 Publish step 中实现）：
 #   - 先 gh release view "$TAG" 判断 tag 是否存在
 #   - 已存在 → gh release upload 上传资产（带 --clobber 覆盖），再 gh release edit 更新说明
@@ -33,7 +48,7 @@ name: Build
 #   - ci-latest → 加 --prerelease 标记；显式 tag / v* → 不加
 #     （pre-release 是独立标记位，必须显式加，tag 名不代表它；create/edit 都要带）
 #
-# 固定规则（所有 fork 一律遵守，不要每次现想）：
+# 固定规则（所有自用包一律遵守，不要每次现想）：
 #   1. 构建方式：release，不要 debug。
 #      debug 构建带调试标志、行为可能与正式产物不同，分发一律用 release。
 #   2. 产物名固定：{{项目名}}-{{架构}}-ci-latest[.产物后缀]。后缀可选。
@@ -52,12 +67,16 @@ name: Build
 #   都已升到 Node 24 目标版本；只写自己踩过的那个不算数。
 #
 # 完成标准（填完模板后逐条自检，任一条不满足即为未完成）：
+#   [ ] workflow 名是 foxbuild，文件名是 foxbuild.yml
 #   [ ] 构建用 release 变体，不是 debug
 #   [ ] 产物名严格是 {{项目名}}-{{架构}}-ci-latest[.后缀]，不含 SHA、版本号、日期
 #   [ ] 产物附带 .sha256 校验文件
 #   [ ] ci-latest 的 release 带 --prerelease；显式 tag / v* 不带
 #   [ ] tag 已存在时用 --clobber 覆盖，不会因资产重名而失败
 #   [ ] 下载链接恒定：多次构建的产物同名同路径
+#   [ ] Checkout 带 fetch-depth: 0，Derive version 能拿到 tag 和完整历史
+#   [ ] versionCode = 0x000000ff + run_number
+#   [ ] release notes 带版本号（VERSION_NAME / VERSION_CODE）
 #
 # 占位符约定：
 #   {{...}} 表示需要按项目实际替换；不要把 {{...}} 原样留在提交里。
@@ -81,7 +100,7 @@ permissions:
 
 # 同一 ref 上并发 run 时取消旧的，避免产物互相覆盖
 concurrency:
-  group: build-${{ github.ref }}
+  group: foxbuild-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -90,9 +109,46 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 拉取源码
+      # 拉取源码。fetch-depth: 0 让 describe 拿到完整历史和 tag，
+      # versionName 才准确；缺失也不致命，会兜底成短 hash。
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # ──────────────────────────────────────────────
+      # 按 versioning.md 派生版本号。
+      # 核心：versionCode = 0x000000ff + run_number（单调，不依赖 tag/commit）；
+      #       versionName = git describe + -ci.<build>（追溯信息）。
+      # 输出 VERSION_CODE / VERSION_NAME 到 $GITHUB_ENV，供后续步骤使用。
+      # 本段项目无关，一般无需改动。
+      # ──────────────────────────────────────────────
+      - name: Derive version
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          RUN_NUMBER="${RUN_NUMBER:-1}"   # 本地调试缺省值；CI 里由 github.run_number 提供
+
+          # versionCode = 基址 0x000000ff (255) + CI 构建号，从 256 起。
+          # run_number 本 workflow 内严格递增，故 versionCode 单调不倒退。
+          VERSION_CODE=$(( 0x000000ff + RUN_NUMBER ))
+
+          # versionName = git 追溯描述 + 构建号。
+          # --tags 带 tag；--always 无 tag 时用短 hash 兜底；
+          # --long 即使在 tag 上也带 commit 偏移，保证唯一。
+          DESC="$(git describe --tags --always --long --abbrev=8 2>/dev/null || echo "nogit")"
+          VERSION_NAME="${DESC}-ci.${RUN_NUMBER}"
+
+          echo "VERSION_CODE=$VERSION_CODE"
+          echo "VERSION_NAME=$VERSION_NAME"
+          # 本地调试时 GITHUB_ENV 可能不存在，此时只打印不写入
+          if [[ -n "${GITHUB_ENV:-}" ]]; then
+            {
+              echo "VERSION_CODE=$VERSION_CODE"
+              echo "VERSION_NAME=$VERSION_NAME"
+            } >> "$GITHUB_ENV"
+          fi
 
       # ──────────────────────────────────────────────
       # 按文件头「固定规则 1」实现 release 构建。
@@ -104,10 +160,15 @@ jobs:
 
       # ──────────────────────────────────────────────
       # 按文件头「Tag 选择优先级」「发布策略」「固定规则 2」「完成标准」实现。
+      # VERSION_NAME / VERSION_CODE 来自 Derive version，已写入 $GITHUB_ENV。
       # ──────────────────────────────────────────────
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ inputs.tag }}
+          VERSION_NAME: ${{ env.VERSION_NAME }}
+          VERSION_CODE: ${{ env.VERSION_CODE }}
         run: |
           : # TODO: 按上述规则实现产物准备与发布
+          # release notes 里带上版本号，例如：
+          #   - Version: ${VERSION_NAME} (versionCode ${VERSION_CODE})
