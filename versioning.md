@@ -3,9 +3,9 @@
 自用出包的统一版本号规范。**不照搬上游项目的 tag 编码**，也不依赖 commit 总数——
 前者要维护 tag，后者在老 tag / 重跑 / 多分支下会回退（实测见下）。用 CI 构建号最稳。
 
-> **要用现成实现？** 本仓库的 `foxbuild.yml` 已在 `Derive version` 步骤内置了完整实现，
+> **要用现成实现？** 本仓库的 `ci-build.yml` 已在 `Derive version` 步骤内置了完整实现，
 > 自用项目直接套这个模板即可。本文负责讲清**设计依据与约束**。
-> 以后所有自用的包都从 `foxbuild` workflow 出，workflow 名与文件名都固定，不要改。
+> 以后所有自用的包都从 `ci-build` workflow 出，workflow 名与文件名都固定，不要改。
 
 ## 设计出发点
 
@@ -27,14 +27,14 @@ versionCode = 0x000000ff + github.run_number
             = 255 + 构建号
 ```
 
-- `github.run_number` 是 **foxbuild 这个 workflow** 每次运行的递增序号，严格单调、
+- `github.run_number` 是 **ci-build 这个 workflow** 每次运行的递增序号，严格单调、
   永不倒退；加固定偏移后仍单调。
 - 从 **256**（0x100）起算：`run_number=1` → `versionCode=256`。
 - `0x000000ff` 是约定的**基址偏移**：高位段保留，0~255 空出。不要改成别的数，
   否则已有产物的版本号会失去连续性。
 - 上限：Android 硬上限 2^31-1 = 2_147_483_647，减去 255 得 **2_147_483_392** 个构建，
   远达不到，不用担心。
-- 不依赖任何 tag：fork 仓库 clone 下来直接进 foxbuild 就能出版本号。
+- 不依赖任何 tag：fork 仓库 clone 下来直接进 ci-build 就能出版本号。
 
 ### versionName（人类可读，用于追溯）
 
@@ -76,8 +76,8 @@ versionName = <git describe> -ci.<build>
 ## 约束（改动前先读）
 
 - **一个包一个发布 workflow**：`run_number` 只在单个 workflow 内递增。我们用统一的
-  `foxbuild`，前提天然满足；别给同一包加第二个发布 workflow。
-- **workflow 名固定 foxbuild**：`run_number` 跟 workflow 绑定，改名 = 从 1 重算。
+  `ci-build`，前提天然满足；别给同一包加第二个发布 workflow。
+- **workflow 名固定 ci-build**：`run_number` 跟 workflow 绑定，改名 = 从 1 重算。
   定下来就别再改 workflow 名或文件名，否则已有产物的版本号连续性会断。
 - **versionCode 只认基址 + 构建号**：不要在它上面叠加 tag 语义或 commit 偏移，
   否则重新引入倒退风险。单调性由构建号独占保证。
@@ -89,7 +89,7 @@ versionName = <git describe> -ci.<build>
 - **每次构建唯一**：构建号由 GitHub 分配，不要手动改 `run_number`，不要复用旧构建号。
 - **本地调试**：`GITHUB_ENV` / `RUN_NUMBER` 不存在时脚本只打印，不写入。
 
-## 现成实现（foxbuild.yml 的 Derive version）
+## 现成实现（ci-build.yml 的 Derive version）
 
 ```bash
 set -euo pipefail
@@ -108,7 +108,7 @@ if [[ -n "${GITHUB_ENV:-}" ]]; then
 fi
 ```
 
-这段在 `foxbuild.yml` 里已经内置，自用项目直接套模板，不用自己抄。
+这段在 `ci-build.yml` 里已经内置，自用项目直接套模板，不用自己抄。
 
 ## 各生态的落地方式
 
@@ -127,9 +127,9 @@ fi
 > 的构建序号变量替代（如 GitLab 的 `CI_PIPELINE_IID`），套同一套基址偏移；关键是找
 > 一个**同一发布 workflow 内单调递增**的数，而不是去解析 tag 或数 commit。
 
-## 接入步骤（迁到 foxbuild）
+## 接入步骤（迁到 ci-build）
 
-1. 把项目的发布 workflow 换成 `foxbuild.yml`，确认 workflow 名是 `foxbuild`，
+1. 把项目的发布 workflow 换成 `ci-build.yml`，确认 workflow 名是 `ci-build`，
    Checkout 带 `fetch-depth: 0`。
 2. 删掉项目里写死的版本号（manifest / package.json / 配置文件），避免冲突。
 3. Derive version 步骤保持原样（项目无关），确认 `RUN_NUMBER` 接的是本平台构建号

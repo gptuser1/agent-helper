@@ -1,10 +1,10 @@
-name: foxbuild
+name: ci-build
 
 # ============================================================
 # 自用出包工作流模板（唯一规范）
 # ------------------------------------------------------------
-# 以后所有自用的包都从这个 workflow 出，统一叫 foxbuild。
-# workflow 名称固定为 foxbuild，文件名固定为 foxbuild.yml，不要改。
+# 以后所有自用的包都从这个 workflow 出，统一叫 ci-build。
+# workflow 名称固定为 ci-build，文件名固定为 ci-build.yml，不要改。
 #
 # 为什么要用这套（动机）：
 #   1. GitHub Actions 环境的优势：云端现成环境、配置快、硬件和并行度远超本地，
@@ -67,7 +67,7 @@ name: foxbuild
 #   都已升到 Node 24 目标版本；只写自己踩过的那个不算数。
 #
 # 完成标准（填完模板后逐条自检，任一条不满足即为未完成）：
-#   [ ] workflow 名是 foxbuild，文件名是 foxbuild.yml
+#   [ ] workflow 名是 ci-build，文件名是 ci-build.yml
 #   [ ] 构建用 release 变体，不是 debug
 #   [ ] 产物名严格是 {{项目名}}-{{架构}}-ci-latest[.后缀]，不含 SHA、版本号、日期
 #   [ ] 产物附带 .sha256 校验文件
@@ -100,7 +100,7 @@ permissions:
 
 # 同一 ref 上并发 run 时取消旧的，避免产物互相覆盖
 concurrency:
-  group: foxbuild-${{ github.ref }}
+  group: ci-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

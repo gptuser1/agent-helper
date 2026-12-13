@@ -1,4 +1,4 @@
-name: cicheck
+name: ci-check
 
 # ============================================================
 # 编译检查工作流模板（Android / Gradle）
@@ -8,7 +8,7 @@ name: cicheck
 # 云端环境现成、硬件和并行度远超本地，先上 CI 拿结论，而不是先在本地死磕。
 #
 # 怎么用：
-#   1. 把本文件放到项目的 .github/workflows/cicheck.yml
+#   1. 把本文件放到项目的 .github/workflows/ci-check.yml
 #   2. 提交到一个 ci/** 形式的临时分支（如 ci/home-screen）
 #   3. push 该分支，workflow 自动触发；确认无害后再合回主分支并删临时分支
 #   4. 也可在 Actions 页面手动 workflow_dispatch 触发
@@ -17,7 +17,7 @@ name: cicheck
 #   - 它会把 Kotlin、Compose、资源 id(R.*)、AndroidManifest 一起过一遍，
 #     覆盖绝大多数"写错就崩"的问题；
 #   - 不打包、不碰 Rust/NDK，几分钟出结果，比 assembleDebug 快得多；
-#   - 真正的出包交给 foxbuild，这个 workflow 只负责"编译这一关"。
+#   - 真正的出包交给 ci-build，这个 workflow 只负责"编译这一关"。
 #
 # 触发条件：只认 ci/** 分支 + 手动触发，避免每次 push 主分支都白跑一遍。
 # 如果项目需要验证 release 变体或跑单测，按需改成 compileReleaseKotlin / test。
